@@ -30,3 +30,5 @@ For a signed release, use **Build > Generate Signed Bundle / APK > APK** in Andr
 - File upload, camera, geolocation and push-notification bridges are not implemented. Add them only if the web app needs them and after reviewing permissions/privacy.
 
 The APK is published automatically to GitHub Releases after a successful main-branch build.
+
+Release workflow now attaches the generated APK to the release.
