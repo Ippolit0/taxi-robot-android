@@ -42,6 +42,6 @@ jobs:
             Initial Android WebView build for Taxi Robot.
 
             This is a debug-signed APK for initial testing and Komi Store discovery. A stable production signing key should be configured before distributing future updates.
-          files: app/build/outputs/apk/debug/*.apk
+          files: android-app/app/build/outputs/apk/debug/*.apk
           draft: false
           prerelease: false
