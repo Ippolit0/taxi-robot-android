@@ -65,7 +65,7 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       APP_VERSION: ${{ inputs.release_version }}
       VERSION_CODE: ${{ inputs.version_code }}
-      ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/taxi-robot-release.jks
+      ANDROID_KEYSTORE_PATH: /tmp/taxi-robot-release.jks
     defaults:
       run:
         working-directory: android-app
