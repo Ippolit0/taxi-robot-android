@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleNavigation(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase()
-        if (scheme == "https" && uri.host?.lowercase() == trustedHost) return false
+        if (TrustedUrlPolicy.isTrusted(uri.toString())) return false
 
         if (scheme == "https" || scheme == "tel" || scheme == "mailto") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
