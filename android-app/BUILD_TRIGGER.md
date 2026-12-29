@@ -1,1 +1,1 @@
-Android build trigger. SDK package list corrected.
+Android build trigger. Use runner SDK.
