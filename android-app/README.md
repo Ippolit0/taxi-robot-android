@@ -28,3 +28,5 @@ For a signed release, use **Build > Generate Signed Bundle / APK > APK** in Andr
 - HTTPS-only content is allowed; cleartext HTTP and mixed content are disabled.
 - The app requires internet and loads the hosted website; it does not bundle website source.
 - File upload, camera, geolocation and push-notification bridges are not implemented. Add them only if the web app needs them and after reviewing permissions/privacy.
+
+The APK is published automatically to GitHub Releases after a successful main-branch build.
