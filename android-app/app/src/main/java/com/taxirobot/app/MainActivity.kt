@@ -1,6 +1,7 @@
 package com.taxirobot.app
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -10,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
@@ -23,6 +25,8 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -36,6 +40,32 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var errorPanel: LinearLayout
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    @Volatile private var trustedPageLoaded = false
+    private var pendingDownload: PendingDownload? = null
+
+    private data class PendingDownload(
+        val fileName: String,
+        val mimeType: String,
+        val bytes: ByteArray
+    )
+
+    private val createDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingDownload
+        pendingDownload = null
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && uri != null && pending != null) {
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { it.write(pending.bytes) }
+                    ?: error("Cannot open destination")
+            }.onSuccess {
+                Toast.makeText(this, "Файл сохранён", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "Не удалось сохранить файл", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     private val websiteUrl = "https://taxi-robot.lovable.app/"
 
@@ -72,7 +102,20 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
 
+        webView.addJavascriptInterface(AndroidFileBridge(), "AndroidFileBridge")
+
+        webView.setDownloadListener { url, _, _, _, _ ->
+            val uri = runCatching { Uri.parse(url) }.getOrNull()
+            if (uri?.scheme == "https") {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
+        }
+
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                trustedPageLoaded = TrustedUrlPolicy.isTrusted(url)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 return handleNavigation(request.url)
             }
@@ -161,6 +204,44 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    private inner class AndroidFileBridge {
+        @JavascriptInterface
+        fun saveFile(fileName: String, mimeType: String, base64Data: String) {
+            if (!trustedPageLoaded || base64Data.length > 22_000_000) return
+
+            val safeMime = when (mimeType.substringBefore(";").trim().lowercase()) {
+                "application/json" -> "application/json"
+                "text/csv" -> "text/csv"
+                "application/pdf" -> "application/pdf"
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ->
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                else -> return
+            }
+            val safeName = fileName
+                .substringAfterLast("/")
+                .substringAfterLast("\\\\")
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .take(100)
+                .ifBlank { "taxi-export" }
+            val bytes = runCatching { Base64.decode(base64Data, Base64.DEFAULT) }.getOrNull() ?: return
+            if (bytes.size > 16 * 1024 * 1024) return
+
+            runOnUiThread {
+                pendingDownload = PendingDownload(safeName, safeMime, bytes)
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = safeMime
+                    putExtra(Intent.EXTRA_TITLE, safeName)
+                }
+                runCatching { createDocumentLauncher.launch(intent) }
+                    .onFailure {
+                        pendingDownload = null
+                        Toast.makeText(this@MainActivity, "Не удалось открыть сохранение файла", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
+
     private fun handleNavigation(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase()
         if (TrustedUrlPolicy.isTrusted(uri.toString())) return false
@@ -242,6 +323,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
+        pendingDownload = null
+        trustedPageLoaded = false
         webView.stopLoading()
         webView.webChromeClient = null
         webView.webViewClient = WebViewClient()
