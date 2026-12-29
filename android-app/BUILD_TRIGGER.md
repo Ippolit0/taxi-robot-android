@@ -1,1 +1,2 @@
-Build trigger for the Android debug APK workflow.
+Android build trigger.
+Second run using corrected SDK setup.
