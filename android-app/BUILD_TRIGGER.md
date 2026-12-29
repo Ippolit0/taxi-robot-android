@@ -1,2 +1,1 @@
-Android build trigger.
-Second run using corrected SDK setup.
+Android build trigger. SDK package list corrected.
