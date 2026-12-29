@@ -2,72 +2,154 @@ package com.taxirobot.app
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.webkit.CookieManager
+import android.webkit.SafeBrowsingResponse
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import android.webkit.WebChromeClient.FileChooserParams
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var root: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var errorPanel: LinearLayout
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
     private val websiteUrl = "https://taxi-robot.lovable.app/"
+    private val trustedHost = "taxi-robot.lovable.app"
+
+    private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        filePathCallback?.onReceiveValue(if (uri == null) null else arrayOf(uri))
+        filePathCallback = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemUi()
 
-        webView = WebView(this).apply {
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                databaseEnabled = true
-                allowFileAccess = false
-                allowContentAccess = true
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-                loadWithOverviewMode = true
-                useWideViewPort = true
-                builtInZoomControls = false
-                displayZoomControls = false
-                mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            }
+        root = FrameLayout(this)
+        webView = WebView(this)
+        errorPanel = createErrorPanel()
 
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView,
-                    request: WebResourceRequest
-                ): Boolean {
-                    val uri = request.url
-                    return when (uri.scheme?.lowercase()) {
-                        "http", "https" -> false
-                        "tel", "mailto" -> {
-                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                            true
-                        }
-                        else -> true
-                    }
-                }
-            }
-            webChromeClient = WebChromeClient()
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = false
+            displayZoomControls = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
         }
 
-        setContentView(webView)
-        if (savedInstanceState != null && webView.restoreState(savedInstanceState) == null) {
-            webView.loadUrl(websiteUrl)
-        } else if (savedInstanceState == null) {
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                return handleNavigation(request.url)
+            }
+
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                return handleNavigation(Uri.parse(url))
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                errorPanel.visibility = View.GONE
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (request.isForMainFrame) showLoadError()
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: android.webkit.WebResourceResponse
+            ) {
+                if (request.isForMainFrame && errorResponse.statusCode >= 500) showLoadError()
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) {
+                handler.cancel()
+                showLoadError()
+            }
+
+            override fun onSafeBrowsingHit(
+                view: WebView,
+                request: WebResourceRequest,
+                threatType: Int,
+                callback: SafeBrowsingResponse
+            ) {
+                callback.backToSafety(true)
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                val mimeType = fileChooserParams.acceptTypes
+                    .firstOrNull { it.isNotBlank() } ?: "*/*"
+                return try {
+                    filePicker.launch(mimeType)
+                    true
+                } catch (_: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    filePathCallback.onReceiveValue(null)
+                    false
+                }
+            }
+        }
+
+        root.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        root.addView(errorPanel, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        errorPanel.visibility = View.GONE
+        setContentView(root)
+
+        if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
             webView.loadUrl(websiteUrl)
         }
 
@@ -76,6 +158,54 @@ class MainActivity : ComponentActivity() {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
+    }
+
+    private fun handleNavigation(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == "https" && uri.host?.lowercase() == trustedHost) return false
+
+        if (scheme == "https" || scheme == "tel" || scheme == "mailto") {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            return true
+        }
+        return true
+    }
+
+    private fun createErrorPanel(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            setBackgroundColor(Color.rgb(248, 249, 251))
+        }
+        val title = TextView(this).apply {
+            text = "Нет соединения"
+            textSize = 22f
+            setTextColor(Color.rgb(28, 35, 45))
+            gravity = Gravity.CENTER
+        }
+        val message = TextView(this).apply {
+            text = "Проверьте интернет и попробуйте загрузить Taxi Robot ещё раз."
+            textSize = 15f
+            setTextColor(Color.rgb(90, 98, 110))
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 20)
+        }
+        val retry = Button(this).apply {
+            text = "Повторить"
+            setOnClickListener {
+                visibility = View.GONE
+                webView.reload()
+            }
+        }
+        panel.addView(title)
+        panel.addView(message)
+        panel.addView(retry)
+        return panel
+    }
+
+    private fun showLoadError() {
+        errorPanel.visibility = View.VISIBLE
     }
 
     private fun hideSystemUi() {
@@ -98,12 +228,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         webView.saveState(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        webView.stopLoading()
+        webView.webChromeClient = null
+        webView.webViewClient = WebViewClient()
         webView.destroy()
         super.onDestroy()
     }
