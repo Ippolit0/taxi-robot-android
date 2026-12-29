@@ -26,6 +26,7 @@ import android.widget.TextView
 import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.annotation.RequiresApi
 import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebChromeClient.FileChooserParams
 
@@ -37,7 +38,6 @@ class MainActivity : ComponentActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     private val websiteUrl = "https://taxi-robot.lovable.app/"
-    private val trustedHost = "taxi-robot.lovable.app"
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         filePathCallback?.onReceiveValue(if (uri == null) null else arrayOf(uri))
@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 showLoadError()
             }
 
+            @RequiresApi(Build.VERSION_CODES.O_MR1)
             override fun onSafeBrowsingHit(
                 view: WebView,
                 request: WebResourceRequest,
