@@ -43,7 +43,8 @@ Then use Actions → Taxi Robot Android CI → Run workflow, provide a new relea
 - Third-party cookies are disabled by default.
 - Android Safe Browsing is enabled where supported; TLS certificate errors are always cancelled.
 - Local file access and Android backup are disabled.
-- The web app can request a file selection through Android's document picker.
+- Web-app uploads use Android's document picker.
+- JSON, CSV, XLSX and PDF exports are handed to Android's save-file picker; remote HTTPS downloads are opened externally.
 - A retry screen is shown for main-frame loading errors.
 
 ## Known product boundaries
