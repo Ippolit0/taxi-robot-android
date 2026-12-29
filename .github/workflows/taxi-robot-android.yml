@@ -2,7 +2,7 @@ name: Taxi Robot Android Debug APK
 
 on:
   push:
-    branches: [ android-webview ]
+    branches: [ main ]
     paths:
       - "android-app/**"
       - ".github/workflows/taxi-robot-android.yml"
